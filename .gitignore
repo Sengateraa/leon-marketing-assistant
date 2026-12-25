@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+.DS_Store
+
+# Keep the shipped starter references, but don't accidentally commit user uploads.
+/workspace/*
+!/workspace/README.txt
+!/workspace/marketing_playbook.md
