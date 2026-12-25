@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Leon</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1620">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--ink:#0E1620;--panel:#16212D;--line:#25344408;--edge:#253444;--text:#E6ECF2;--muted:#8A9BAD;--amber:#E9A23B;--amber-ink:#2A1B05;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--edge)}
+.mark{font-family:Georgia,"Iowan Old Style",serif;font-size:26px;letter-spacing:.5px;color:var(--amber)}
+.status{color:var(--muted);font-size:13px;flex:1;min-height:1.2em}
+button{font:inherit;cursor:pointer;border:1px solid var(--edge);background:var(--panel);color:var(--text);border-radius:10px;padding:8px 12px}
+button:hover{border-color:var(--amber)}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
+.msg{max-width:min(720px,92%);white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:var(--amber);color:var(--amber-ink);padding:10px 14px;border-radius:16px 16px 4px 16px}
+.leon{align-self:flex-start;background:var(--panel);border:1px solid var(--edge);padding:10px 14px;border-radius:16px 16px 16px 4px}
+.leon a.file{display:inline-block;margin:6px 8px 0 0;padding:4px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);text-decoration:none;font-size:14px}
+.note{align-self:flex-start;color:var(--muted);font-size:13px}
+.empty{margin:auto;text-align:center;color:var(--muted);max-width:420px}
+.empty b{display:block;font-family:Georgia,serif;font-size:30px;color:var(--text);font-weight:400;margin-bottom:6px}
+form{display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--edge);align-items:flex-end}
+textarea{flex:1;resize:none;max-height:160px;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;font:inherit}
+#send{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-weight:600}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:14px;max-width:min(420px,92vw)}
+dialog::backdrop{background:#000a}
+dialog input{width:100%;margin:10px 0;padding:10px;border-radius:10px;border:1px solid var(--edge);background:var(--ink);color:var(--text);font:inherit}
+#files{display:none;padding:8px 16px;border-bottom:1px solid var(--edge);max-height:30vh;overflow:auto}
+#files a{display:block;color:var(--amber);text-decoration:none;padding:3px 0}
+@media (prefers-reduced-motion:reduce){#log{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <span class="mark">Leon</span>
+  <span class="status" id="status" role="status"></span>
+  <button id="filesBtn" title="Files Leon has made or received">Files</button>
+  <button id="upBtn" title="Send a file to Leon">Upload</button>
+  <button id="cfgBtn" title="Server and password">Settings</button>
+  <input type="file" id="up" hidden multiple>
+</header>
+<div id="files"></div>
+<main id="log" aria-live="polite"></main>
+<form id="f">
+  <button type="button" id="mic" title="Speak">Mic</button>
+  <textarea id="t" rows="1" placeholder="Ask Leon anything" autocomplete="off"></textarea>
+  <button id="send">Send</button>
+</form>
+
+<dialog id="cfg">
+  <h3 style="margin:0 0 4px">Connect to your Leon server</h3>
+  <small style="color:var(--muted)">Enter this once per device. Leave the address empty if you opened Leon from the server itself.</small>
+  <input id="base" placeholder="Server address, e.g. http://192.168.1.20:8000" autocomplete="off">
+  <input id="tok" type="password" placeholder="Your LEON_TOKEN" autocomplete="off">
+  <label style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input type="checkbox" id="speak" style="width:auto;margin:0"> Read replies aloud</label>
+  <button id="save" style="background:var(--amber);color:var(--amber-ink);border-color:var(--amber)">Save</button>
+</dialog>
+
+<script>
+const $=s=>document.querySelector(s);
+const S={base:localStorage.leonBase||'',tok:localStorage.leonTok||'',speak:localStorage.leonSpeak==='1'};
+const log=$('#log'),t=$('#t');
+const api=p=>S.base.replace(/\/$/,'')+p;
+const H=()=>({'X-Leon-Token':S.tok});
+const st=m=>$('#status').textContent=m||'';
+async function openFile(name){
+  const r=await fetch(api('/api/files/'+encodeURIComponent(name)),{headers:H()});
+  if(!r.ok){add('note','Could not download '+name+'.');return;}
+  const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+
+function empty(){log.innerHTML='<div class="empty"><b>Leon</b>Graphic design, digital marketing, AI for marketing, and marketing management. What are you working on?</div>';}
+function add(cls,text,files){
+  if(log.querySelector('.empty'))log.innerHTML='';
+  const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;
+  (files||[]).forEach(n=>{const a=document.createElement('a');a.className='file';a.textContent=n;
+    a.href='#';a.onclick=e=>{e.preventDefault();openFile(n);};d.append(document.createElement('br'),a);});
+  log.append(d);log.scrollTop=log.scrollHeight;return d;
+}
+async function load(){
+  if(!S.tok){$('#cfg').showModal();return empty();}
+  try{
+    const r=await fetch(api('/api/history'),{headers:H()});
+    if(r.status===401){st('Wrong token');$('#cfg').showModal();return;}
+    const h=await r.json();
+    if(!h.length)return empty();
+    log.innerHTML='';h.forEach(m=>add(m.role==='user'?'user':'leon',m.content));
+  }catch(e){st('Can\'t reach the server');empty();}
+}
+async function send(text){
+  add('user',text);t.value='';t.style.height='auto';
+  const note=add('note','Working…');
+  try{
+    const r=await fetch(api('/api/chat'),{method:'POST',headers:{...H(),'Content-Type':'application/json'},body:JSON.stringify({message:text})});
+    if(!r.ok)throw new Error(r.status===401?'Wrong token. Check Settings.':'Server error '+r.status);
+    const j=await r.json();note.remove();
+    if(j.log&&j.log.length)add('note','Used: '+[...new Set(j.log)].join(', '));
+    add('leon',j.reply,j.files);
+    if(S.speak&&'speechSynthesis' in window)speechSynthesis.speak(new SpeechSynthesisUtterance(j.reply));
+  }catch(e){note.remove();add('note',e.message||'Something went wrong. Check the connection and try again.');}
+}
+$('#f').onsubmit=e=>{e.preventDefault();const v=t.value.trim();if(v)send(v);};
+t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android/i.test(navigator.userAgent)){e.preventDefault();$('#f').requestSubmit();}});
+t.addEventListener('input',()=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,160)+'px';});
+
+$('#cfgBtn').onclick=()=>{$('#base').value=S.base;$('#tok').value=S.tok;$('#speak').checked=S.speak;$('#cfg').showModal();};
+$('#save').onclick=e=>{e.preventDefault();
+  S.base=$('#base').value.trim();S.tok=$('#tok').value.trim();S.speak=$('#speak').checked;
+  localStorage.leonBase=S.base;localStorage.leonTok=S.tok;localStorage.leonSpeak=S.speak?'1':'0';
+  $('#cfg').close();st('');load();};
+
+$('#upBtn').onclick=()=>$('#up').click();
+$('#up').onchange=async e=>{
+  for(const f of e.target.files){const fd=new FormData();fd.append('file',f);
+    st('Uploading '+f.name+'…');
+    const r=await fetch(api('/api/upload'),{method:'POST',headers:H(),body:fd});
+    add('note',r.ok?'Uploaded '+f.name+'. Ask Leon about it.':'Upload failed for '+f.name);}
+  st('');e.target.value='';
+};
+$('#filesBtn').onclick=async()=>{
+  const box=$('#files');
+  if(box.style.display==='block'){box.style.display='none';return;}
+  const r=await fetch(api('/api/files'),{headers:H()});
+  const items=r.ok?await r.json():[];
+  box.innerHTML=items.length?'':'<small style="color:var(--muted)">No files yet.</small>';
+  items.forEach(i=>{const a=document.createElement('a');a.textContent=i.name;
+    a.href='#';a.onclick=e=>{e.preventDefault();openFile(i.name);};box.append(a);});
+  box.style.display='block';
+};
+
+// Voice input (Chrome, Edge, Safari)
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){const rec=new SR();rec.interimResults=false;rec.lang=navigator.language||'en-US';
+  rec.onresult=e=>{t.value+=(t.value?' ':'')+e.results[0][0].transcript;t.dispatchEvent(new Event('input'));};
+  rec.onend=()=>$('#mic').textContent='Mic';
+  $('#mic').onclick=()=>{try{rec.start();$('#mic').textContent='Listening';}catch(_){}};
+}else $('#mic').style.display='none';
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+load();
+</script>
+</body>
+</html>
